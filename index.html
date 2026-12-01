@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Mobile Shop</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:var(--tg-theme-bg-color,#fff);--text:var(--tg-theme-text-color,#111);
+  --hint:var(--tg-theme-hint-color,#7a7a7a);--btn:var(--tg-theme-button-color,#2481cc);
+  --btnt:var(--tg-theme-button-text-color,#fff);--sec:var(--tg-theme-secondary-bg-color,#f2f3f5);
+  --red:#e5484d;--green:#2ba44f;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--sec);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:76px}
+header{background:var(--bg);padding:14px 16px;position:sticky;top:0;z-index:5;font-weight:700;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+.wrap{padding:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:var(--bg);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.card img,.noimg{width:100%;aspect-ratio:1/1;object-fit:cover;background:var(--sec);display:flex;align-items:center;justify-content:center;font-size:40px}
+.card .b{padding:10px;display:flex;flex-direction:column;gap:4px;flex:1}
+.name{font-weight:600;font-size:14px}.price{font-weight:700;color:var(--btn)}
+.hint{color:var(--hint);font-size:12px}
+button{border:0;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;background:var(--btn);color:var(--btnt);cursor:pointer}
+button.sec{background:var(--sec);color:var(--text)}button.red{background:var(--red);color:#fff}
+button:disabled{opacity:.5}
+input,textarea,select{width:100%;padding:11px;border:1px solid #0002;border-radius:10px;background:var(--bg);color:var(--text);font-size:15px;margin:4px 0 8px;font-family:inherit}
+label{font-size:12px;color:var(--hint)}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--bg);display:flex;border-top:1px solid #0001;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav div{flex:1;text-align:center;padding:10px 0;font-size:11px;color:var(--hint);position:relative}
+nav div span{display:block;font-size:20px}nav div.on{color:var(--btn);font-weight:700}
+.badge{position:absolute;top:4px;left:55%;background:var(--red);color:#fff;border-radius:9px;font-size:10px;padding:1px 5px}
+.box{background:var(--bg);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:10px;align-items:center}.row .grow{flex:1}
+.qty{display:flex;align-items:center;gap:8px}.qty button{padding:4px 12px;font-size:16px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px}
+.chip{padding:7px 14px;border-radius:20px;background:var(--bg);white-space:nowrap;font-size:13px}.chip.on{background:var(--btn);color:var(--btnt)}
+.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button{flex:1;background:var(--bg);color:var(--text)}.tabs button.on{background:var(--btn);color:var(--btnt)}
+.st{display:inline-block;padding:2px 9px;border-radius:10px;font-size:11px;font-weight:700;background:#0001}
+.st.pending{background:#ffb02033;color:#b36b00}.st.confirmed{background:#2481cc33;color:#1b6bb0}
+.st.shipped{background:#8e4ec633;color:#7b3fb3}.st.delivered{background:#2ba44f33;color:var(--green)}.st.cancelled{background:#e5484d33;color:var(--red)}
+.modal{position:fixed;inset:0;background:#0008;z-index:20;display:flex;align-items:flex-end}
+.modal .sheet{background:var(--bg);width:100%;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stats .box{text-align:center;margin:0}.stats b{font-size:22px;display:block}
+.empty{text-align:center;color:var(--hint);padding:40px 0}
+.toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:14px}
+.preview{width:90px;height:90px;object-fit:cover;border-radius:10px;display:block;margin-bottom:8px}
+</style>
+</head>
+<body>
+<header><span id="title">📱 Mobile Shop</span><span id="hdrRight"></span></header>
+<div id="app" class="wrap"><div class="empty">Loading…</div></div>
+<nav id="nav"></nav>
+<div id="modalRoot"></div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const S = {
+  tab: 'shop', me: null, products: [], cat: 'All', search: '',
+  cart: {}, orders: [], adminTab: 'products', aProducts: [], aOrders: [], stats: null, busy: false
+};
+try { S.cart = JSON.parse(localStorage.getItem('cart') || '{}'); } catch (e) {}
+const saveCart = () => { try { localStorage.setItem('cart', JSON.stringify(S.cart)); } catch (e) {} };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => Number(n).toLocaleString('en-US') + ' ETB';
+
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
+}
+async function api(path, opts = {}) {
+  const r = await fetch('/api' + path, {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json', 'x-init-data': (tg && tg.initData) || '' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Error');
+  return j;
+}
+function fileToDataUrl(file, max = 700) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader(), img = new Image();
+    fr.onload = () => {
+      img.onload = () => {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.onerror = rej; img.src = fr.result;
+    };
+    fr.onerror = rej; fr.readAsDataURL(file);
+  });
+}
+
+/* ---------- init ---------- */
+async function init() {
+  try {
+    S.me = await api('/me');
+    $('title').textContent = '📱 ' + S.me.shop;
+    await loadProducts();
+    render();
+  } catch (e) {
+    $('app').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+  }
+}
+async function loadProducts() { S.products = await api('/products'); cleanCart(); }
+function cleanCart() {
+  for (const id of Object.keys(S.cart)) {
+    const p = S.products.find((x) => x.id == id);
+    if (!p || p.stock < 1) delete S.cart[id]; else if (S.cart[id] > p.stock) S.cart[id] = p.stock;
+  }
+  saveCart();
+}
+const cartCount = () => Object.values(S.cart).reduce((a, b) => a + b, 0);
+const cartTotal = () => Object.entries(S.cart).reduce((t, [id, q]) => { const p = S.products.find((x) => x.id == id); return t + (p ? p.price * q : 0); }, 0);
+
+/* ---------- navigation ---------- */
+function setTab(t) {
+  S.tab = t;
+  if (t === 'orders') loadMyOrders();
+  if (t === 'admin') loadAdmin();
+  render();
+}
+async function loadMyOrders() { try { S.orders = await api('/my-orders'); render(); } catch (e) { toast(e.message); } }
+
+function renderNav() {
+  const items = [['shop', '🏠', 'Shop'], ['cart', '🛒', 'Cart'], ['orders', '📦', 'Orders']];
+  if (S.me && S.me.isAdmin) items.push(['admin', '⚙️', 'Admin']);
+  $('nav').innerHTML = items.map(([k, i, l]) =>
+    `<div class="${S.tab === k ? 'on' : ''}" onclick="setTab('${k}')"><span>${i}</span>${l}${k === 'cart' && cartCount() ? `<b class="badge">${cartCount()}</b>` : ''}</div>`).join('');
+}
+function render() {
+  renderNav();
+  const v = { shop: viewShop, cart: viewCart, orders: viewOrders, admin: viewAdmin }[S.tab];
+  $('app').innerHTML = v();
+}
+
+/* ---------- shop ---------- */
+function viewShop() {
+  const cats = ['All', ...new Set(S.products.map((p) => p.category).filter(Boolean))];
+  const q = S.search.toLowerCase();
+  const list = S.products.filter((p) => (S.cat === 'All' || p.category === S.cat) && (!q || p.name.toLowerCase().includes(q)));
+  return `<input placeholder="🔍 Search phones…" value="${esc(S.search)}" oninput="S.search=this.value;rerenderList()" id="searchBox">
+  <div class="chips">${cats.map((c) => `<div class="chip ${S.cat === c ? 'on' : ''}" onclick="S.cat=this.dataset.c;render()" data-c="${esc(c)}">${esc(c)}</div>`).join('')}</div>
+  <div id="plist">${productGrid(list)}</div>`;
+}
+function productGrid(list) {
+  if (!list.length) return '<div class="empty">No products found</div>';
+  return '<div class="grid">' + list.map((p) => `
+    <div class="card">
+      ${p.image ? `<img src="${esc(p.image)}" loading="lazy" onclick="showProduct(${p.id})">` : `<div class="noimg" onclick="showProduct(${p.id})">📱</div>`}
+      <div class="b">
+        <div class="name">${esc(p.name)}</div>
+        <div class="price">${money(p.price)}</div>
+        <div class="hint">${p.stock > 0 ? 'In stock: ' + p.stock : 'Out of stock'}</div>
+        <button ${p.stock < 1 ? 'disabled' : ''} onclick="addToCart(${p.id})">Add to cart</button>
+      </div>
+    </div>`).join('') + '</div>';
+}
+function rerenderList() {
+  const q = S.search.toLowerCase();
+  const list = S.products.filter((p) => (S.cat === 'All' || p.category === S.cat) && (!q || p.name.toLowerCase().includes(q)));
+  $('plist').innerHTML = productGrid(list);
+}
+function addToCart(id) {
+  const p = S.products.find((x) => x.id == id);
+  const cur = S.cart[id] || 0;
+  if (!p || cur >= p.stock) return toast('No more stock');
+  S.cart[id] = cur + 1; saveCart(); renderNav(); toast('Added to cart');
+}
+function showProduct(id) {
+  const p = S.products.find((x) => x.id == id); if (!p) return;
+  openModal(`${p.image ? `<img src="${esc(p.image)}" style="width:100%;border-radius:12px;margin-bottom:10px">` : ''}
+    <h3 style="margin:0 0 6px">${esc(p.name)}</h3><div class="price" style="font-size:18px">${money(p.price)}</div>
+    <p style="white-space:pre-wrap">${esc(p.description)}</p>
+    <div class="hint">${p.stock > 0 ? 'In stock: ' + p.stock : 'Out of stock'}</div><br>
+    <div class="row"><button class="sec grow" onclick="closeModal()">Close</button>
+    <button class="grow" ${p.stock < 1 ? 'disabled' : ''} onclick="addToCart(${p.id});closeModal()">Add to cart</button></div>`);
+}
+
+/* ---------- cart ---------- */
+function viewCart() {
+  const ids = Object.keys(S.cart);
+  if (!ids.length) return '<div class="empty">🛒<br>Your cart is empty</div>';
+  const u = (S.me && S.me.user) || {};
+  const items = ids.map((id) => {
+    const p = S.products.find((x) => x.id == id); if (!p) return '';
+    return `<div class="box row">
+      ${p.image ? `<img src="${esc(p.image)}" style="width:56px;height:56px;border-radius:10px;object-fit:cover">` : '<div style="font-size:34px">📱</div>'}
+      <div class="grow"><div class="name">${esc(p.name)}</div><div class="price">${money(p.price * S.cart[id])}</div></div>
+      <div class="qty"><button class="sec" onclick="chg(${id},-1)">−</button><b>${S.cart[id]}</b><button class="sec" onclick="chg(${id},1)">+</button></div>
+    </div>`;
+  }).join('');
+  return `${items}
+  <div class="box"><div class="row"><b class="grow">Total</b><b class="price" style="font-size:18px">${money(cartTotal())}</b></div></div>
+  <div class="box"><b>Delivery details</b><br><br>
+    <label>Full name</label><input id="f_name" value="${esc([u.first_name, u.last_name].filter(Boolean).join(' '))}">
+    <label>Phone number</label><input id="f_phone" type="tel" placeholder="09xxxxxxxx">
+    <label>Address</label><textarea id="f_addr" rows="2" placeholder="City, area, street…"></textarea>
+    <label>Note (optional)</label><input id="f_note">
+    <div class="hint">💵 Payment: cash on delivery</div><br>
+    <button style="width:100%" id="orderBtn" onclick="placeOrder()">Place order</button>
+  </div>`;
+}
+function chg(id, d) {
+  const p = S.products.find((x) => x.id == id);
+  const n = (S.cart[id] || 0) + d;
+  if (n <= 0) delete S.cart[id]; else if (p && n > p.stock) return toast('No more stock'); else S.cart[id] = n;
+  saveCart();
+  const keep = ['f_name', 'f_phone', 'f_addr', 'f_note'].map((i) => $(i) && $(i).value);
+  render();
+  ['f_name', 'f_phone', 'f_addr', 'f_note'].forEach((i, k) => { if ($(i) && keep[k] != null) $(i).value = keep[k]; });
+}
+async function placeOrder() {
+  const body = {
+    name: $('f_name').value, phone: $('f_phone').value, address: $('f_addr').value, note: $('f_note').value,
+    items: Object.entries(S.cart).map(([id, qty]) => ({ id: +id, qty }))
+  };
+  if (!body.name.trim() || !body.phone.trim() || !body.address.trim()) return toast('Fill name, phone and address');
+  const btn = $('orderBtn'); btn.disabled = true;
+  try {
+    await api('/orders', { method: 'POST', body });
+    S.cart = {}; saveCart();
+    await loadProducts();
+    toast('✅ Order placed!');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    setTab('orders');
+  } catch (e) { toast(e.message); btn.disabled = false; }
+}
+
+/* ---------- my orders ---------- */
+function orderCard(o, admin) {
+  return `<div class="box">
+    <div class="row"><b class="grow">Order #${o.id}</b><span class="st ${o.status}">${o.status}</span></div>
+    <div class="hint">${new Date(o.created_at).toLocaleString()}</div>
+    ${admin ? `<div style="margin-top:6px">👤 ${esc(o.customer_name)}${o.username ? ' (@' + esc(o.username) + ')' : ''}<br>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a><br>📍 ${esc(o.address)}${o.note ? '<br>📝 ' + esc(o.note) : ''}</div>` : ''}
+    <div style="margin:8px 0">${o.items.map((i) => `• ${esc(i.name)} x${i.qty}`).join('<br>')}</div>
+    <b class="price">${money(o.total)}</b>
+    ${admin ? `<br><br><select onchange="setStatus(${o.id},this.value)">${['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'].map((s) => `<option ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>` : ''}
+  </div>`;
+}
+function viewOrders() {
+  if (!S.orders.length) return '<div class="empty">📦<br>No orders yet</div>';
+  return S.orders.map((o) => orderCard(o, false)).join('');
+}
+
+/* ---------- admin ---------- */
+async function loadAdmin() {
+  try {
+    [S.aProducts, S.aOrders, S.stats] = await Promise.all([api('/admin/products'), api('/admin/orders'), api('/admin/stats')]);
+    render();
+  } catch (e) { toast(e.message); }
+}
+function viewAdmin() {
+  const tabs = `<div class="tabs">${[['products', 'Products'], ['orders', 'Orders'], ['stats', 'Stats']].map(([k, l]) =>
+    `<button class="${S.adminTab === k ? 'on' : ''}" onclick="S.adminTab='${k}';render()">${l}</button>`).join('')}</div>`;
+  if (S.adminTab === 'stats') {
+    const s = S.stats || {};
+    return tabs + `<div class="stats">
+      <div class="box"><b>${s.orders || 0}</b><span class="hint">Orders</span></div>
+      <div class="box"><b>${s.pending || 0}</b><span class="hint">Pending</span></div>
+      <div class="box"><b>${Number(s.revenue || 0).toLocaleString()}</b><span class="hint">Revenue (ETB)</span></div>
+      <div class="box"><b>${s.customers || 0}</b><span class="hint">Customers</span></div>
+      <div class="box"><b>${s.products || 0}</b><span class="hint">Products</span></div>
+      <div class="box"><b>${s.low || 0}</b><span class="hint">Low stock (≤3)</span></div></div>
+      <br><button class="sec" style="width:100%" onclick="loadAdmin()">🔄 Refresh</button>`;
+  }
+  if (S.adminTab === 'orders') {
+    return tabs + (S.aOrders.length ? S.aOrders.map((o) => orderCard(o, true)).join('') : '<div class="empty">No orders yet</div>');
+  }
+  return tabs + `<button style="width:100%;margin-bottom:10px" onclick="productForm()">➕ Add product</button>` +
+    (S.aProducts.length ? S.aProducts.map((p) => `
+    <div class="box row">
+      ${p.image ? `<img src="${esc(p.image)}" style="width:56px;height:56px;border-radius:10px;object-fit:cover">` : '<div style="font-size:34px">📱</div>'}
+      <div class="grow"><div class="name">${esc(p.name)}</div><div class="hint">${money(p.price)} · stock ${p.stock}${p.active ? '' : ' · hidden'}</div></div>
+      <button class="sec" onclick="productForm(${p.id})">Edit</button>
+    </div>`).join('') : '<div class="empty">No products yet</div>');
+}
+async function setStatus(id, status) {
+  try { await api('/admin/orders/' + id + '/status', { method: 'PUT', body: { status } }); toast('Status updated'); await loadAdmin(); }
+  catch (e) { toast(e.message); loadAdmin(); }
+}
+let formImage = '';
+function productForm(id) {
+  const p = id ? S.aProducts.find((x) => x.id == id) : { name: '', price: '', stock: '', category: '', description: '', image: '', active: true };
+  formImage = p.image || '';
+  openModal(`<h3 style="margin-top:0">${id ? 'Edit' : 'Add'} product</h3>
+    <img id="pv" class="preview" src="${esc(formImage)}" style="${formImage ? '' : 'display:none'}">
+    <label>Photo</label><input type="file" accept="image/*" onchange="pickImage(this)">
+    <label>Name</label><input id="p_name" value="${esc(p.name)}">
+    <label>Price (ETB)</label><input id="p_price" type="number" inputmode="decimal" value="${esc(p.price)}">
+    <label>Stock</label><input id="p_stock" type="number" inputmode="numeric" value="${esc(p.stock)}">
+    <label>Category (e.g. Samsung, iPhone, Accessories)</label><input id="p_cat" value="${esc(p.category)}">
+    <label>Description</label><textarea id="p_desc" rows="4">${esc(p.description)}</textarea>
+    <label><input type="checkbox" id="p_active" style="width:auto" ${p.active ? 'checked' : ''}> Visible in shop</label><br><br>
+    <div class="row"><button class="sec grow" onclick="closeModal()">Cancel</button>
+    ${id ? `<button class="red" onclick="delProduct(${id})">Delete</button>` : ''}
+    <button class="grow" onclick="saveProduct(${id || 0})">Save</button></div>`);
+}
+async function pickImage(inp) {
+  if (!inp.files[0]) return;
+  try { formImage = await fileToDataUrl(inp.files[0]); const pv = $('pv'); pv.src = formImage; pv.style.display = 'block'; }
+  catch (e) { toast('Could not read image'); }
+}
+async function saveProduct(id) {
+  const body = {
+    name: $('p_name').value, price: $('p_price').value, stock: $('p_stock').value, category: $('p_cat').value,
+    description: $('p_desc').value, image: formImage, active: $('p_active').checked
+  };
+  try {
+    await api(id ? '/admin/products/' + id : '/admin/products', { method: id ? 'PUT' : 'POST', body });
+    closeModal(); toast('Saved'); await loadProducts(); await loadAdmin();
+  } catch (e) { toast(e.message); }
+}
+async function delProduct(id) {
+  if (!confirm('Delete this product?')) return;
+  try { await api('/admin/products/' + id, { method: 'DELETE' }); closeModal(); await loadProducts(); await loadAdmin(); toast('Deleted'); }
+  catch (e) { toast(e.message); }
+}
+
+/* ---------- modal ---------- */
+function openModal(html) {
+  $('modalRoot').innerHTML = `<div class="modal" onclick="if(event.target===this)closeModal()"><div class="sheet">${html}</div></div>`;
+}
+function closeModal() { $('modalRoot').innerHTML = ''; }
+
+init();
+</script>
+</body>
+</html>
